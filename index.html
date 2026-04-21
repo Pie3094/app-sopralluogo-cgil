@@ -119,7 +119,6 @@ canvas.fpad{width:100%;height:150px;display:block;cursor:crosshair;touch-action:
   <button class="sp" onclick="goTo(6)">7. Firme &amp; PDF</button>
 </div>
 
-<!-- SEZ 1: ANAGRAFICA -->
 <div id="s0" class="sec act">
   <div class="stitle">01 &mdash; Dati Azienda</div>
   <div class="card"><div class="clabel">Data sopralluogo <span class="req">*</span></div><input type="date" id="data"></div>
@@ -132,7 +131,6 @@ canvas.fpad{width:100%;height:150px;display:block;cursor:crosshair;touch-action:
   <div style="height:80px"></div>
 </div>
 
-<!-- SEZ 2: ORGANIGRAMMA -->
 <div id="s1" class="sec">
   <div class="stitle">02 &mdash; Organigramma Aziendale</div>
   <div class="card">
@@ -148,7 +146,6 @@ canvas.fpad{width:100%;height:150px;display:block;cursor:crosshair;touch-action:
   <div style="height:80px"></div>
 </div>
 
-<!-- SEZ 3: DOCUMENTI -->
 <div id="s2" class="sec">
   <div class="stitle">03 &mdash; Verifica Documenti</div>
   <p style="font-size:11px;color:var(--txt3);font-family:monospace;margin-bottom:10px">Analisi documentazione di valutazione dei rischi art. 28 D.Lgs 81/2008</p>
@@ -159,7 +156,6 @@ canvas.fpad{width:100%;height:150px;display:block;cursor:crosshair;touch-action:
   <div style="height:80px"></div>
 </div>
 
-<!-- SEZ 4: EMERGENZE -->
 <div id="s3" class="sec">
   <div class="stitle">04 &mdash; Gestione Emergenze &amp; Sorveglianza Sanitaria</div>
   <div class="card"><div class="clabel" style="margin-bottom:10px">Gestione Emergenze</div><div id="emergList"></div></div>
@@ -168,7 +164,6 @@ canvas.fpad{width:100%;height:150px;display:block;cursor:crosshair;touch-action:
   <div style="height:80px"></div>
 </div>
 
-<!-- SEZ 5: FORMAZIONE -->
 <div id="s4" class="sec">
   <div class="stitle">05 &mdash; Formazione / Informazione / Addestramento</div>
   <p style="font-size:11px;color:var(--txt3);font-family:monospace;margin-bottom:12px">Artt. 36-37 D.Lgs. 9 aprile 2008 n.81 e s.m.i.</p>
@@ -177,7 +172,6 @@ canvas.fpad{width:100%;height:150px;display:block;cursor:crosshair;touch-action:
   <div style="height:80px"></div>
 </div>
 
-<!-- SEZ 6: FOTO & NOTE -->
 <div id="s5" class="sec">
   <div class="stitle">06 &mdash; Foto &amp; Segnalazioni</div>
   <div class="fzone" id="fzone">
@@ -203,7 +197,6 @@ canvas.fpad{width:100%;height:150px;display:block;cursor:crosshair;touch-action:
   <div style="height:80px"></div>
 </div>
 
-<!-- SEZ 7: FIRME -->
 <div id="s6" class="sec">
   <div class="stitle">07 &mdash; Firme &amp; Genera PDF</div>
   <div class="firma-wrap">
@@ -688,7 +681,8 @@ function getFormData() {
   return out;
 }
 
-// PDF
+// PDF GENERATION CONFIG
+var SCALE = 3; // MODIFICA: MOLTIPLICATORE PER ALTA RISOLUZIONE
 var PW=794,PH=1123,ML=52,MR=52,MT=68,MB=52,CW=690;
 var PC = {bg:'#ffffff',sur:'#f4f6fa',blu:'#eef1f7',acc:'#1a56db',wht:'#000000',gry:'#374151',red:'#dc2626',grn:'#16a34a',brd:'#d0d6e8'};
 var _pages,_cv,_cx,_y;
@@ -697,9 +691,12 @@ function tick() { return new Promise(function(r) { setTimeout(r,30); }); }
 
 function newPage() {
   var c = document.createElement('canvas');
-  c.width=PW; c.height=PH;
+  c.width = PW * SCALE; 
+  c.height = PH * SCALE;
   var cx = c.getContext('2d');
-  cx.fillStyle=PC.bg; cx.fillRect(0,0,PW,PH);
+  cx.scale(SCALE, SCALE); // Scala automaticamente tutto il disegno
+  cx.fillStyle = PC.bg; 
+  cx.fillRect(0, 0, PW, PH);
   _cv=c; _cx=cx; _y=MT;
 }
 
@@ -989,7 +986,8 @@ async function assemblePDF(pages) {
   }
   for(var i=0;i<n;i++){
     mk(iB+i);
-    ps(String(iB+i)+' 0 obj\n<< /Type /XObject /Subtype /Image /Width '+PW+' /Height '+PH+'\n   /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpegs[i].length+' >>\nstream\n');
+    // MODIFICA XObject: Usa i parametri scalati (PW*SCALE) per far capire al PDF che è un'immagine HD
+    ps(String(iB+i)+' 0 obj\n<< /Type /XObject /Subtype /Image /Width '+(PW*SCALE)+' /Height '+(PH*SCALE)+'\n   /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpegs[i].length+' >>\nstream\n');
     pb(jpegs[i]); ps('\nendstream\nendobj\n');
   }
   for(var i=0;i<n;i++){
@@ -1023,20 +1021,29 @@ async function generatePDF() {
     await tick();
     var pdfBytes=await assemblePDF(pages);
     document.getElementById('ov').classList.remove('show');
-    var blob=new Blob([pdfBytes],{type:'application/pdf'});
-    var url=URL.createObjectURL(blob);
-    if(win&&!win.closed){
-      win.location.href=url;
-      showToast('PDF pronto - salvalo dalla scheda aperta');
+    var blob = new Blob([pdfBytes], {type: 'application/pdf'});
+    var fileName = 'Sopralluogo_' + (gv('azienda')||'Azienda').replace(/\s+/g,'_') + '_' + (gv('data')||'data') + '.pdf';
+    
+    // Prova ad usare la condivisione nativa del cellulare (Mantiene il nome!)
+    var file = new File([blob], fileName, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({
+            files: [file],
+            title: fileName
+        }).catch(function(err) { console.log('Condivisione annullata'); });
+        document.getElementById('ov').classList.remove('show');
+        showToast('Menu di condivisione aperto');
     } else {
-      var a=document.createElement('a');
-      a.href=url;
-      a.download='Sopralluogo_'+(gv('azienda')||'Azienda').replace(/\s+/g,'_')+'_'+(gv('data')||'data')+'.pdf';
-      a.style.cssText='position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#16a34a;color:#fff;padding:14px 24px;border-radius:10px;font-weight:700;font-size:14px;text-decoration:none;z-index:9999;font-family:monospace';
-      a.textContent='Tocca qui per scaricare il PDF';
-      document.body.appendChild(a);
-      setTimeout(function(){a.remove();},20000);
-      showToast('PDF pronto');
+        // Metodo classico per PC
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function(){ a.remove(); URL.revokeObjectURL(url); }, 1000);
+        document.getElementById('ov').classList.remove('show');
+        showToast('PDF scaricato');
     }
   } catch(err) {
     console.error(err);
