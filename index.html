@@ -682,7 +682,7 @@ function getFormData() {
 }
 
 // PDF GENERATION CONFIG
-var SCALE = 3; // MODIFICA: MOLTIPLICATORE PER ALTA RISOLUZIONE
+var SCALE = 2; // Ridotto a 2: nitido ma non fa crashare la RAM del cellulare
 var PW=794,PH=1123,ML=52,MR=52,MT=68,MB=52,CW=690;
 var PC = {bg:'#ffffff',sur:'#f4f6fa',blu:'#eef1f7',acc:'#1a56db',wht:'#000000',gry:'#374151',red:'#dc2626',grn:'#16a34a',brd:'#d0d6e8'};
 var _pages,_cv,_cx,_y;
@@ -694,7 +694,7 @@ function newPage() {
   c.width = PW * SCALE; 
   c.height = PH * SCALE;
   var cx = c.getContext('2d');
-  cx.scale(SCALE, SCALE); // Scala automaticamente tutto il disegno
+  cx.scale(SCALE, SCALE); 
   cx.fillStyle = PC.bg; 
   cx.fillRect(0, 0, PW, PH);
   _cv=c; _cx=cx; _y=MT;
@@ -965,11 +965,16 @@ async function buildPages() {
 
 async function assemblePDF(pages) {
   var n=pages.length,W=595.28,H=841.89;
-  var jpegs=await Promise.all(pages.map(function(pg){
-    return new Promise(function(res){
-      pg.toBlob(function(blob){blob.arrayBuffer().then(function(buf){res(new Uint8Array(buf));});}, 'image/jpeg', 0.88);
+  
+  // ELABORAZIONE SEQUENZIALE PER NON FAR CRASHARE IL CELLULARE
+  var jpegs = [];
+  for (var i = 0; i < pages.length; i++) {
+    var jpeg = await new Promise(function(res){
+      pages[i].toBlob(function(blob){blob.arrayBuffer().then(function(buf){res(new Uint8Array(buf));});}, 'image/jpeg', 0.88);
     });
-  }));
+    jpegs.push(jpeg);
+  }
+
   var enc=new TextEncoder(),parts=[],off=0,xo=[];
   function ps(s){var u=enc.encode(s);parts.push(u);off+=u.length;}
   function pb(a){parts.push(a);off+=a.length;}
@@ -986,7 +991,6 @@ async function assemblePDF(pages) {
   }
   for(var i=0;i<n;i++){
     mk(iB+i);
-    // MODIFICA XObject: Usa i parametri scalati (PW*SCALE) per far capire al PDF che è un'immagine HD
     ps(String(iB+i)+' 0 obj\n<< /Type /XObject /Subtype /Image /Width '+(PW*SCALE)+' /Height '+(PH*SCALE)+'\n   /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpegs[i].length+' >>\nstream\n');
     pb(jpegs[i]); ps('\nendstream\nendobj\n');
   }
@@ -1007,34 +1011,34 @@ async function assemblePDF(pages) {
 }
 
 async function generatePDF() {
-  var win=window.open('','_blank');
-  if(win){
-    win.document.write('<html><body style="margin:0;background:#111;color:#aaa;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;gap:16px"><div style="width:40px;height:40px;border:3px solid #333;border-top-color:#e8c84a;border-radius:50%;animation:s .8s linear infinite"></div><p>Generazione PDF...</p><style>@keyframes s{to{transform:rotate(360deg)}}</style></body></html>');
-    win.document.close();
-  }
+  // Mostra l'overlay nativo senza aprire schede finte
   document.getElementById('ov').classList.add('show');
   document.getElementById('ovtxt').textContent='Preparazione...';
   await tick();
+  
   try {
     var pages=await buildPages();
     document.getElementById('ovtxt').textContent='Assemblaggio PDF...';
     await tick();
     var pdfBytes=await assemblePDF(pages);
     document.getElementById('ov').classList.remove('show');
+    
     var blob = new Blob([pdfBytes], {type: 'application/pdf'});
     var fileName = 'Sopralluogo_' + (gv('azienda')||'Azienda').replace(/\s+/g,'_') + '_' + (gv('data')||'data') + '.pdf';
-    
-    // Prova ad usare la condivisione nativa del cellulare (Mantiene il nome!)
     var file = new File([blob], fileName, { type: 'application/pdf' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    
+    // Riconosce se sei su Mobile o su PC
+    var isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+
+    if (isMobile && navigator.canShare && navigator.canShare({ files: [file] })) {
+        // Se CELLULARE -> Menu condivisione nativo
         navigator.share({
             files: [file],
             title: fileName
         }).catch(function(err) { console.log('Condivisione annullata'); });
-        document.getElementById('ov').classList.remove('show');
         showToast('Menu di condivisione aperto');
     } else {
-        // Metodo classico per PC
+        // Se PC -> Scarica direttamente senza fronzoli
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
         a.href = url;
@@ -1042,16 +1046,15 @@ async function generatePDF() {
         document.body.appendChild(a);
         a.click();
         setTimeout(function(){ a.remove(); URL.revokeObjectURL(url); }, 1000);
-        document.getElementById('ov').classList.remove('show');
         showToast('PDF scaricato');
     }
   } catch(err) {
     console.error(err);
-    if(win&&!win.closed) win.close();
     document.getElementById('ov').classList.remove('show');
     showToast('Errore: '+err.message);
   }
 }
+
 // --- INIZIO MODIFICHE AGGIUNTIVE ---
 // Avviso se si tenta di chiudere o ricaricare la pagina per sbaglio
 window.addEventListener('beforeunload', function (e) {
